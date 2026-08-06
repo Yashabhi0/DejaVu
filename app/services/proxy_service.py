@@ -68,6 +68,10 @@ try:
 
     _CACHE_AVAILABLE = True
 except ImportError:
+    # Names must be bound even on import failure so unittest.mock.patch can
+    # replace them in tests. Wrappers guard on _CACHE_AVAILABLE before calling.
+    _cache_lookup = None  # type: ignore[assignment]
+    _cache_store = None  # type: ignore[assignment]
     _CACHE_AVAILABLE = False
     logger.warning(
         "app.core.cache_service not found — cache lookup/store disabled until Person A delivers it."
