@@ -11,7 +11,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from prometheus_client import make_asgi_app
 
-from app.api import admin, health, proxy
+from app.api import admin, auth, health, proxy
 
 app = FastAPI(
     title="Déjà Vu — Semantic Cache Proxy",
@@ -25,6 +25,7 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(proxy.router)
 app.include_router(admin.router)
+app.include_router(auth.router)
 
 # Mount Prometheus metrics scrape endpoint.
 # Uses prometheus_client's ASGI app directly — no custom route logic needed.

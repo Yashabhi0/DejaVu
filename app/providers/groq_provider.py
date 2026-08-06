@@ -80,15 +80,17 @@ class GroqProvider(BaseProvider):
             return _normalise_completion(completion)
 
         except RateLimitError as exc:
-            return _error_response(str(exc), "rate_limit_error")
+            return _error_response(type(exc).__name__, "rate_limit_error")
         except APITimeoutError as exc:
-            return _error_response(str(exc), "timeout_error")
+            return _error_response(type(exc).__name__, "timeout_error")
         except APIConnectionError as exc:
-            return _error_response(str(exc), "connection_error")
+            return _error_response(type(exc).__name__, "connection_error")
         except APIStatusError as exc:
-            return _error_response(f"HTTP {exc.status_code}: {exc.message}", "api_status_error")
+            # Use only the numeric status code — never exc.message, which may
+            # echo request headers containing the API key.  [SECURITY FIX]
+            return _error_response(f"HTTP {exc.status_code}", "api_status_error")
         except Exception as exc:  # noqa: BLE001
-            return _error_response(str(exc), "error")
+            return _error_response(type(exc).__name__, "error")
 
     async def chat_stream(  # type: ignore[override]
         self, request: ChatCompletionRequest
@@ -107,12 +109,14 @@ class GroqProvider(BaseProvider):
                     yield chunk.choices[0].delta.content
 
         except RateLimitError as exc:
-            yield f"[ERROR:rate_limit_error] {exc}"
+            yield f"[ERROR:rate_limit_error] {type(exc).__name__}"
         except APITimeoutError as exc:
-            yield f"[ERROR:timeout_error] {exc}"
+            yield f"[ERROR:timeout_error] {type(exc).__name__}"
         except APIConnectionError as exc:
-            yield f"[ERROR:connection_error] {exc}"
+            yield f"[ERROR:connection_error] {type(exc).__name__}"
         except APIStatusError as exc:
-            yield f"[ERROR:api_status_error] HTTP {exc.status_code}: {exc.message}"
+            # Use only the numeric status code — never exc.message, which may
+            # echo request headers containing the API key.  [SECURITY FIX]
+            yield f"[ERROR:api_status_error] HTTP {exc.status_code}"
         except Exception as exc:  # noqa: BLE001
-            yield f"[ERROR:error] {exc}"
+            yield f"[ERROR:error] {type(exc).__name__}"

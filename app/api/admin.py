@@ -3,21 +3,17 @@ Admin routes: /admin/cache/invalidate, /admin/cache/threshold-test (FR3, FR7.3).
 
 Single responsibility: accept validated admin requests, delegate to
 cache_service functions, and return shaped responses. No cache logic
-lives here.
-
-─────────────────────────────────────────────────────────────────────────
-AUTH NOTE: Both routes are currently UNAUTHENTICATED.
-Google OAuth protection (FR7.3) will be added in Phase 6.
-Do not add any auth logic to this file before that phase.
-─────────────────────────────────────────────────────────────────────────
+lives here. All routes require a valid admin session (Phase 6).
 """
 
 from __future__ import annotations
 
 import logging
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.auth.google_oauth import require_admin_session
 from app.models.admin import (
     InvalidateRequest,
     InvalidateResponse,
@@ -57,7 +53,10 @@ except ImportError:
     response_model=InvalidateResponse,
     summary="Invalidate cache entries by prefix, tag, model, or system-prompt hash",
 )
-async def invalidate_cache(body: InvalidateRequest) -> InvalidateResponse:
+async def invalidate_cache(
+    body: InvalidateRequest,
+    _admin: Annotated[dict[str, Any], Depends(require_admin_session)],
+) -> InvalidateResponse:
     """Invoke cache invalidation for the supplied targeting criteria."""
     if not _CACHE_AVAILABLE:
         raise HTTPException(
@@ -98,7 +97,10 @@ async def invalidate_cache(body: InvalidateRequest) -> InvalidateResponse:
     response_model=ThresholdTestResponse,
     summary="Test a similarity threshold against the live cache index",
 )
-async def threshold_test(body: ThresholdTestRequest) -> ThresholdTestResponse:
+async def threshold_test(
+    body: ThresholdTestRequest,
+    _admin: Annotated[dict[str, Any], Depends(require_admin_session)],
+) -> ThresholdTestResponse:
     """Run a threshold test against the cache index and return hit/miss prediction."""
     if not _CACHE_AVAILABLE:
         raise HTTPException(

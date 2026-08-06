@@ -14,8 +14,10 @@ Injection strategy:
     plain module-level names, not FastAPI dependencies.
   - _CACHE_AVAILABLE is also patched to True so the 503 guard does not
     trigger — tests exercise route + model logic, not availability checks.
-  - No import from app.core or app.store — Phase 3 has zero runtime
-    dependency on Person A's cache layer.
+  - Every request carries a valid admin session cookie (Phase 6 added auth).
+    The cookie is minted directly via create_session_token() using the test
+    secret — no real Google OAuth call is made.
+  - No import from app.core or app.store.
 """
 
 from __future__ import annotations
@@ -26,10 +28,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth.google_oauth import _SESSION_COOKIE_NAME, create_session_token
 from app.config import ApiSettings, get_settings
 from app.main import app
 
 # ── Shared settings override ────────────────────────────────────────────
+
+_SECRET = "test-session-secret-32-chars-long!!"
 
 _TEST_SETTINGS = ApiSettings(
     groq_api_key="test-key",
@@ -37,7 +42,17 @@ _TEST_SETTINGS = ApiSettings(
     similarity_threshold_default=0.95,
     cache_ttl_default_seconds=86400,
     cache_ttl_short_seconds=3600,
+    session_secret_key=_SECRET,
+    session_ttl_seconds=3600,
 )
+
+_FAKE_USER = {"sub": "uid-test", "email": "admin@test.com", "name": "Test"}
+
+
+def _session_cookie() -> dict[str, str]:
+    """Return a cookies dict with a valid admin session JWT."""
+    token = create_session_token(_FAKE_USER, _TEST_SETTINGS)
+    return {_SESSION_COOKIE_NAME: token}
 
 
 @pytest.fixture(autouse=True)
@@ -80,6 +95,7 @@ def test_invalidate_with_model_field_returns_200(client: TestClient) -> None:
         response = client.post(
             "/admin/cache/invalidate",
             json={"model": "llama3-8b-8192"},
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 200
@@ -107,6 +123,7 @@ def test_invalidate_with_prefix_returns_200(client: TestClient) -> None:
         response = client.post(
             "/admin/cache/invalidate",
             json={"prefix": "user:42:"},
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 200
@@ -124,6 +141,7 @@ def test_invalidate_with_tag_and_system_prompt_hash_returns_200(client: TestClie
         response = client.post(
             "/admin/cache/invalidate",
             json={"tag": "weather", "system_prompt_hash": "abc123"},
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 200
@@ -134,7 +152,11 @@ def test_invalidate_with_tag_and_system_prompt_hash_returns_200(client: TestClie
 
 def test_invalidate_all_fields_none_returns_422(client: TestClient) -> None:
     """Sending an empty object must be rejected by the model validator with 422."""
-    response = client.post("/admin/cache/invalidate", json={})
+    response = client.post(
+        "/admin/cache/invalidate",
+        json={},
+        cookies=_session_cookie(),
+    )
     assert response.status_code == 422
     detail = response.json()["detail"]
     # Pydantic surfaces the ValueError message somewhere in the detail list.
@@ -148,6 +170,7 @@ def test_invalidate_explicit_null_fields_returns_422(client: TestClient) -> None
     response = client.post(
         "/admin/cache/invalidate",
         json={"prefix": None, "tag": None, "model": None, "system_prompt_hash": None},
+        cookies=_session_cookie(),
     )
     assert response.status_code == 422
 
@@ -162,6 +185,7 @@ def test_invalidate_unknown_field_returns_422(client: TestClient) -> None:
         response = client.post(
             "/admin/cache/invalidate",
             json={"model": "llama3-8b-8192", "unknown_field": "oops"},
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 422
@@ -185,6 +209,7 @@ def test_threshold_test_valid_request_returns_200(client: TestClient) -> None:
         response = client.post(
             "/admin/cache/threshold-test",
             json={"prompt": "What is the capital of France?", "candidate_threshold": 0.95},
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 200
@@ -218,6 +243,7 @@ def test_threshold_test_with_model_filter(client: TestClient) -> None:
                 "candidate_threshold": 0.90,
                 "model": "llama3-8b-8192",
             },
+            cookies=_session_cookie(),
         )
 
     assert response.status_code == 200
@@ -235,6 +261,7 @@ def test_threshold_test_missing_prompt_returns_422(client: TestClient) -> None:
     response = client.post(
         "/admin/cache/threshold-test",
         json={"candidate_threshold": 0.95},
+        cookies=_session_cookie(),
     )
     assert response.status_code == 422
 
@@ -244,6 +271,7 @@ def test_threshold_test_missing_threshold_returns_422(client: TestClient) -> Non
     response = client.post(
         "/admin/cache/threshold-test",
         json={"prompt": "hello"},
+        cookies=_session_cookie(),
     )
     assert response.status_code == 422
 
@@ -253,6 +281,7 @@ def test_threshold_test_threshold_out_of_range_returns_422(client: TestClient) -
     response = client.post(
         "/admin/cache/threshold-test",
         json={"prompt": "hello", "candidate_threshold": 1.5},
+        cookies=_session_cookie(),
     )
     assert response.status_code == 422
 
@@ -266,6 +295,7 @@ def test_invalidate_returns_503_when_cache_unavailable(client: TestClient) -> No
         response = client.post(
             "/admin/cache/invalidate",
             json={"model": "llama3-8b-8192"},
+            cookies=_session_cookie(),
         )
     assert response.status_code == 503
 
@@ -276,5 +306,6 @@ def test_threshold_test_returns_503_when_cache_unavailable(client: TestClient) -
         response = client.post(
             "/admin/cache/threshold-test",
             json={"prompt": "hello", "candidate_threshold": 0.9},
+            cookies=_session_cookie(),
         )
     assert response.status_code == 503

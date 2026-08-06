@@ -71,6 +71,21 @@ class ApiSettings(BaseSettings):
         description="Google OAuth 2.0 client secret for the admin dashboard.",
     )
 
+    # Session / JWT signing
+    session_secret_key: SecretStr = Field(
+        default=SecretStr("change-me-in-production"),
+        description=(
+            "Secret key used to sign admin session JWTs. "
+            "Must be a long random string in production. "
+            "Set SESSION_SECRET_KEY in .env."
+        ),
+    )
+    session_ttl_seconds: int = Field(
+        default=3600,
+        gt=0,
+        description="Lifetime in seconds for the admin session JWT cookie.",
+    )
+
     # Runtime
     app_env: str = Field(
         default="development",
