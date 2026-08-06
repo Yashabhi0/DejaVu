@@ -1,0 +1,31 @@
+[project]
+name = "semantic-cache-proxy"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Yashabhi0", email = "yashwanthabhishek05@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "authlib==1.3.2",
+    "fastapi==0.115.0",
+    "groq==0.11.0",
+    "httpx==0.27.2",
+    "prometheus-client==0.21.0",
+    "pydantic==2.9.2",
+    "pydantic-settings==2.6.0",
+    "python-dotenv==1.0.1",
+    "redis==5.2.0",
+    "redisvl==0.3.7",
+    "sentence-transformers==3.2.1",
+    "torch==2.5.1",
+    "uvicorn[standard]==0.32.0",
+]
+
+[project.scripts]
+semantic-cache-proxy = "semantic_cache_proxy:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
