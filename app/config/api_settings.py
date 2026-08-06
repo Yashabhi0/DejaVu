@@ -108,6 +108,15 @@ class ApiSettings(BaseSettings):
         ),
     )
 
+    # Frontend / CORS
+    frontend_origin: str = Field(
+        default="http://localhost:5173",
+        description=(
+            "Origin of the Vite dev server (or deployed frontend) that is "
+            "allowed to make cross-origin requests. Set FRONTEND_ORIGIN in .env."
+        ),
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> ApiSettings:

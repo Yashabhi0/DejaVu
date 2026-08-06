@@ -71,3 +71,78 @@ Hit-rate convergence notes:
 
 Grafana dashboard: open `http://localhost:3000` and load the **Déjà Vu — Cache Overview** dashboard
 to view real-time hit rate, latency percentiles, cost savings, and near-miss trends during the run.
+
+## Frontend Demo Client
+
+A minimal Vite + React + TypeScript + Tailwind chat UI that talks directly to
+`POST /v1/chat/completions` and shows a **⚡ Cache Hit** or **🔄 Cache Miss**
+badge on every assistant response, sourced from the `X-Cache` response header.
+
+### Prerequisites
+
+1. The backend must be running (the frontend is a pure client — it has no server
+   of its own):
+   ```bash
+   docker-compose up --build   # starts proxy on :8000
+   ```
+   Or for backend-only dev without Docker:
+   ```bash
+   uvicorn app.main:app --reload --port 8000
+   ```
+
+2. Node.js 18+ and npm must be installed locally.
+
+### Running the dev client
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser.
+
+The Vite dev server proxies all `/v1/*` requests to `http://localhost:8000`, so
+no CORS configuration is needed in day-to-day development. CORS is only active
+when the frontend is served from a separate origin (e.g. a deployed static host).
+
+### How the cache badge works
+
+The demo reads the `X-Cache: HIT | MISS` header from the streaming response and
+attaches a coloured badge to each assistant bubble. It contains **zero caching
+logic** — it does not predict, compute, or influence cache behaviour. It is a
+read-only observer of what the proxy already decided.
+
+### Building for production
+
+```bash
+cd frontend
+npm run build      # outputs to frontend/dist/
+npm run preview    # serve the build locally to verify
+```
+
+Set `FRONTEND_ORIGIN` in `.env` to the deployed frontend URL so the backend's
+CORS policy allows it:
+
+```
+FRONTEND_ORIGIN=https://your-deployed-frontend.example.com
+```
+
+### Project layout
+
+```
+frontend/
+├── index.html
+├── package.json
+├── vite.config.ts          # dev proxy: /v1 → localhost:8000
+├── tailwind.config.js
+├── tsconfig.json
+└── src/
+    ├── main.tsx            # React root
+    ├── index.css           # Tailwind directives
+    ├── App.tsx             # state owner, send flow
+    └── components/
+        └── ChatWindow.tsx  # message list, input bar, HIT/MISS badge
+    └── api/
+        └── client.ts       # sendChatMessage(), SSE reader, X-Cache extraction
+```
