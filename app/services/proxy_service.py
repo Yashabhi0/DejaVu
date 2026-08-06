@@ -54,6 +54,12 @@ from app.models.chat import (
     ChatMessage,
     UsageStats,
 )
+from app.monitoring.metrics import (
+    cache_hits_total,
+    cache_misses_total,
+    estimated_cost_savings_total,
+    request_latency_seconds,
+)
 from app.providers.base import BaseProvider, ProviderResponse
 
 logger = logging.getLogger(__name__)
@@ -178,15 +184,28 @@ async def handle_chat(
     settings: ApiSettings,
 ) -> ProxyResult:
     """Orchestrate cache lookup → provider call → store → shaped response."""
+    _t0 = time.perf_counter()
+
     # ── 1. Cache lookup ──────────────────────────────────────────────
     cache_result = await _do_lookup(request, settings)
 
     if cache_result is not None and cache_result.hit and cache_result.response is not None:
+        _latency = time.perf_counter() - _t0
         logger.info(
             "Cache HIT for model=%s similarity=%.4f",
             request.model,
             cache_result.similarity_score or 0.0,
         )
+        # ── Instrumentation: hit path ────────────────────────────────
+        cache_hits_total.inc()
+        request_latency_seconds.labels(outcome="hit").observe(_latency)
+        # Cost saving = tokens in cached response * per-token rate.
+        # Token count is estimated from character length when usage data is absent.
+        _content = cache_result.response.content
+        _estimated_tokens = max(1, len(_content) // 4)  # ~4 chars per token
+        _saving = (_estimated_tokens / 1000.0) * settings.groq_cost_per_1k_tokens
+        estimated_cost_savings_total.inc(_saving)
+        # ── End instrumentation ──────────────────────────────────────
         return ProxyResult(
             response=_shape_response(cache_result.response, request.model, cached=True),
             cache_hit=True,
@@ -201,6 +220,11 @@ async def handle_chat(
         logger.error(
             "Provider error [%s]: %s", provider_response.finish_reason, provider_response.content
         )
+        # ── Instrumentation: error path (counts as miss, no store) ───
+        _latency = time.perf_counter() - _t0
+        cache_misses_total.inc()
+        request_latency_seconds.labels(outcome="miss").observe(_latency)
+        # ── End instrumentation ──────────────────────────────────────
         # Return the error result without storing; route layer converts to 502.
         return ProxyResult(
             response=_shape_response(provider_response, request.model, cached=False),
@@ -209,6 +233,12 @@ async def handle_chat(
 
     # ── 3. Store (never cache errors) ───────────────────────────────
     await _do_store(request, provider_response, settings)
+
+    # ── Instrumentation: miss path ───────────────────────────────────
+    _latency = time.perf_counter() - _t0
+    cache_misses_total.inc()
+    request_latency_seconds.labels(outcome="miss").observe(_latency)
+    # ── End instrumentation ──────────────────────────────────────────
 
     return ProxyResult(
         response=_shape_response(provider_response, request.model, cached=False),

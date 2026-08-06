@@ -83,6 +83,16 @@ class ApiSettings(BaseSettings):
         description="TCP port the Uvicorn server listens on.",
     )
 
+    # Observability / cost tracking
+    groq_cost_per_1k_tokens: float = Field(
+        default=0.0001,
+        ge=0.0,
+        description=(
+            "Estimated USD cost per 1 000 output tokens from the Groq provider. "
+            "Used only for the estimated_cost_savings_total Prometheus counter."
+        ),
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> ApiSettings:

@@ -9,6 +9,7 @@ logic lives here; all behaviour belongs in the respective api/ modules.
 from __future__ import annotations
 
 from fastapi import FastAPI
+from prometheus_client import make_asgi_app
 
 from app.api import admin, health, proxy
 
@@ -24,3 +25,8 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(proxy.router)
 app.include_router(admin.router)
+
+# Mount Prometheus metrics scrape endpoint.
+# Uses prometheus_client's ASGI app directly — no custom route logic needed.
+_metrics_app = make_asgi_app()
+app.mount("/metrics", _metrics_app)
