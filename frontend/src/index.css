@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Ensure the app fills the viewport on mobile without horizontal scroll. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
