@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import health, proxy
 
 app = FastAPI(
     title="Déjà Vu — Semantic Cache Proxy",
@@ -22,3 +22,4 @@ app = FastAPI(
 )
 
 app.include_router(health.router)
+app.include_router(proxy.router)
