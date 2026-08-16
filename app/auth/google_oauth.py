@@ -126,15 +126,25 @@ def decode_session_token(token: str, settings: ApiSettings) -> dict[str, Any]:
     )
 
 
-def set_session_cookie(response: RedirectResponse, token: str) -> None:
+def set_session_cookie(
+    response: RedirectResponse,
+    token: str,
+    settings: ApiSettings | None = None,
+) -> None:
     """Attach the session JWT as an httpOnly, SameSite=Lax cookie to a response."""
+    is_secure = False
+    max_age = 3600
+    if settings is not None:
+        is_secure = settings.secure_cookie or (settings.app_env.lower() == "production")
+        max_age = settings.session_ttl_seconds
+
     response.set_cookie(
         key=_SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,   # set to True behind TLS in production
-        max_age=3600,
+        secure=is_secure,
+        max_age=max_age,
     )
 
 

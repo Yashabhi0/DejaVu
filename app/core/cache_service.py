@@ -123,6 +123,21 @@ def _classify_ttl(prompt: str) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _get_previous_index_name() -> str | None:
+    """Return configured previous index name for dual-index lookup (FR6.2)."""
+    import os
+    try:
+        settings = _get_settings()
+        if settings.previous_cache_index_name:
+            return settings.previous_cache_index_name
+        if settings.previous_embedding_model_version:
+            v_slug = settings.previous_embedding_model_version.replace("-", "_")
+            return f"dejavu_cache_{v_slug}"
+    except Exception:
+        pass
+    return os.environ.get("PREVIOUS_CACHE_INDEX_NAME")
+
+
 async def lookup(
     prompt: str,
     system_prompt: str | None,
@@ -132,20 +147,9 @@ async def lookup(
 ) -> CacheResult:
     """Look up the cache for a semantically similar prompt.
 
-    Uses the adaptive threshold from ThresholdPolicy (FR3.3 + FR3.4).
-
-    Args:
-        prompt:        The user's query text (last "user" role message).
-        system_prompt: The system-role message, if any.
-        model:         Model ID (e.g. "llama3-8b-8192").
-        temperature:   Sampling temperature (nullable).
-        max_tokens:    Max tokens to generate (nullable).
-
-    Returns:
-        CacheResult with hit=True if a match was found, False otherwise.
-        similarity_score is included regardless of hit/miss (for near-miss detection).
+    Uses the adaptive threshold from ThresholdPolicy (FR3.3 + FR3.4) and dual-index lookup (FR6.2).
     """
-    from app.store.vector_store import query_top_k
+    from app.store.vector_store import query_top_k_dual
     
     # Step 1: Normalise and embed the prompt.
     normalized = normalize_text(prompt)
@@ -154,8 +158,9 @@ async def lookup(
     # Step 2: Determine effective threshold (base + adaptive delta).
     threshold = _get_effective_threshold(prompt)
 
-    # Step 3: Search for top-k similar entries.
-    candidates = query_top_k(embedding, k=5)
+    # Step 3: Search for top-k similar entries (dual-index lookup if configured).
+    prev_index_name = _get_previous_index_name()
+    candidates = query_top_k_dual(embedding, k=5, previous_index_name=prev_index_name)
     
     best_result = candidates[0] if candidates else None
     best_similarity_score = best_result["score"] if best_result else None

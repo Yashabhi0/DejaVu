@@ -76,6 +76,20 @@ class ApiSettings(BaseSettings):
         default=SecretStr(""),
         description="Google OAuth 2.0 client secret for the admin dashboard.",
     )
+    secure_cookie: bool = Field(
+        default=False,
+        description="Set Secure flag on admin session cookies. Recommended True behind TLS in production.",
+    )
+
+    # Dual-index migration
+    previous_embedding_model_version: str = Field(
+        default="",
+        description="Previous embedding model version for dual-index lookup window.",
+    )
+    previous_cache_index_name: str = Field(
+        default="",
+        description="Explicit previous Redis vector index name for dual-index lookup.",
+    )
 
     # Session / JWT signing
     session_secret_key: SecretStr = Field(

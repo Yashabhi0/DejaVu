@@ -65,14 +65,28 @@ def _make_schema(index_name: str) -> dict:
     }
 
 
-def _get_index() -> SearchIndex:
-    """Return a SearchIndex bound to the current Redis client.
+def get_current_index_name() -> str:
+    """Return the active index name, tied to EMBEDDING_MODEL_VERSION unless overridden via CACHE_INDEX_NAME."""
+    env_name = os.environ.get("CACHE_INDEX_NAME")
+    if env_name:
+        return env_name
+    version_slug = EMBEDDING_MODEL_VERSION.replace("-", "_")
+    return f"dejavu_cache_{version_slug}"
 
-    Re-reads CACHE_INDEX_NAME each call so test fixtures can override it
-    via monkeypatch.setenv without restarting the process.
-    """
-    index_name = os.environ.get("CACHE_INDEX_NAME", "dejavu_cache_v1")
+
+def _get_index(name: str | None = None) -> SearchIndex:
+    """Return a SearchIndex bound to the current Redis client."""
+    index_name = name or get_current_index_name()
     return SearchIndex.from_dict(_make_schema(index_name), redis_client=get_redis_client())
+
+
+def index_exists(name: str) -> bool:
+    """Return True if the specified index exists in Redis."""
+    try:
+        idx = _get_index(name)
+        return idx.exists()
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +116,7 @@ def store_entry(
     ttl_seconds: int = 86400,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
+    target_index_name: str | None = None,
 ) -> None:
     """Persist a cache entry (embedding + metadata) into the vector store.
 
@@ -110,16 +125,15 @@ def store_entry(
         embedding:      384-dim float32 vector for the prompt.
         response_text:  The provider response to cache.
         original_prompt: The raw user prompt (stored for observability).
-        ttl_seconds:    TTL for this entry in seconds.  Callers should
-                        obtain this from the TTL classifier (FR3.1).
-                        Defaults to 86 400 s (24 h) for backward compat.
+        ttl_seconds:    TTL for this entry in seconds.
         input_tokens:   Number of input tokens from provider usage (optional).
         output_tokens:  Number of output tokens from provider usage (optional).
+        target_index_name: Optional explicit index target (defaults to current index).
     """
     try:
         import numpy as np
 
-        index = _get_index()
+        index = _get_index(target_index_name)
         record = {
             "cache_key": cache_key,
             "embedding": np.array(embedding, dtype="float32").tobytes(),
@@ -139,14 +153,13 @@ def store_entry(
         raise VectorStoreConnectionError(f"Failed to store entry: {exc}") from exc
 
 
-def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
-    """Return the top-k most similar cached entries, sorted by descending score.
-
-    Each result dict contains at least: cache_key, response_text, score.
-    Score is cosine similarity (1 - cosine_distance), range 0–1.
-    """
+def query_top_k(embedding: list[float], k: int = 5, index_name: str | None = None) -> list[dict]:
+    """Return the top-k most similar cached entries, sorted by descending score."""
     try:
-        index = _get_index()
+        index = _get_index(index_name)
+        if not index.exists():
+            return []
+
         query = VectorQuery(
             vector=embedding,
             vector_field_name="embedding",
@@ -163,7 +176,6 @@ def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
             distance = float(item.get("vector_distance", 1.0))
             score = 1.0 - distance
             
-            # Extract tokens safely: return None if not found (for backward compat)
             input_tokens_raw = item.get("input_tokens")
             output_tokens_raw = item.get("output_tokens")
             input_tokens = int(input_tokens_raw) if input_tokens_raw else None
@@ -191,6 +203,61 @@ def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
         raise
     except Exception as exc:
         raise VectorStoreConnectionError(f"Failed to query top-k: {exc}") from exc
+
+
+def query_top_k_dual(
+    embedding: list[float],
+    k: int = 5,
+    previous_index_name: str | None = None,
+) -> list[dict]:
+    """Query current index and (if provided) previous index (FR6.2). Merge and rank results."""
+    primary_results = query_top_k(embedding, k=k)
+
+    if not previous_index_name or previous_index_name == get_current_index_name():
+        return primary_results
+
+    if not index_exists(previous_index_name):
+        return primary_results
+
+    try:
+        sec_results = query_top_k(embedding, k=k, index_name=previous_index_name)
+    except Exception as exc:
+        logger.warning("Dual-index lookup on previous index '%s' failed: %s", previous_index_name, exc)
+        return primary_results
+
+    combined_map: dict[str, dict] = {}
+    for res in sec_results:
+        combined_map[res["cache_key"]] = res
+    for res in primary_results:
+        combined_map[res["cache_key"]] = res
+
+    merged = list(combined_map.values())
+    merged.sort(key=lambda x: x["score"], reverse=True)
+    return merged[:k]
+
+
+def drop_index_and_keys(index_name: str) -> bool:
+    """Safely drop a specified vector index and purge all its prefixed keys (FR6.5).
+
+    Refuses to delete the currently active index.
+    """
+    current_name = get_current_index_name()
+    if index_name == current_name:
+        raise ValueError(f"Refusing to drop current active index: '{index_name}'")
+
+    try:
+        redis_client = get_redis_client()
+        idx = _get_index(index_name)
+        if idx.exists():
+            idx.delete(drop_keys=True)
+            logger.info("Atomic old-index drop succeeded for index: %s", index_name)
+            return True
+        logger.info("Index '%s' did not exist when attempting drop", index_name)
+        return False
+    except VectorStoreConnectionError:
+        raise
+    except Exception as exc:
+        raise VectorStoreConnectionError(f"Failed to drop index '{index_name}': {exc}") from exc
 
 
 def delete_entry(cache_key: str) -> bool:
