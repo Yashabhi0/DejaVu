@@ -36,7 +36,9 @@ _NEAR_MISS_LOW: float = 0.70
 def record_lookup_outcome(
     best_similarity_score: float | None,
     was_hit: bool,
-    threshold: float,
+    threshold: float | None = None,
+    hit_threshold: float | None = None,
+    near_miss_threshold: float | None = None,
 ) -> None:
     """Push a single lookup outcome into Prometheus metrics.
 
@@ -47,24 +49,34 @@ def record_lookup_outcome(
     Args:
         best_similarity_score: Highest cosine similarity found among
             candidate cache entries, or None if the index was empty.
-        was_hit: True if the lookup result exceeded the threshold.
-        threshold: The similarity threshold that was applied (from
+        was_hit: True if the lookup result exceeded the hit threshold.
+        threshold: Alias for hit_threshold (for backward compatibility).
+        hit_threshold: The cache hit threshold that was applied (from
             settings.similarity_threshold_default).
+        near_miss_threshold: The near-miss lower-bound threshold (defaults
+            to settings.near_miss_threshold or 0.70).
     """
     if best_similarity_score is None:
         # Empty index — nothing to record.
         return
 
+    eff_hit_threshold = hit_threshold if hit_threshold is not None else (
+        threshold if threshold is not None else 0.95
+    )
+    eff_near_miss_threshold = near_miss_threshold if near_miss_threshold is not None else _NEAR_MISS_LOW
+
     # Always push the raw score into the distribution histogram.
     similarity_score_histogram.observe(best_similarity_score)
 
-    # Count as near-miss only when it was a miss but close to the threshold.
-    if not was_hit and _NEAR_MISS_LOW <= best_similarity_score < threshold:
+    # Count as near-miss only when it was a miss but close to the hit threshold.
+    # near_miss_threshold <= similarity < cache_hit_threshold -> NEAR_MISS
+    if not was_hit and eff_near_miss_threshold <= best_similarity_score < eff_hit_threshold:
         near_miss_total.inc()
         logger.info(
-            "Near-miss recorded: similarity=%.4f threshold=%.4f",
+            "Near-miss recorded: similarity=%.4f hit_threshold=%.4f near_miss_threshold=%.4f",
             best_similarity_score,
-            threshold,
+            eff_hit_threshold,
+            eff_near_miss_threshold,
         )
 
 

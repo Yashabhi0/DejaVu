@@ -46,11 +46,25 @@ def _build_kwargs(request: ChatCompletionRequest) -> dict:
 
 
 def _normalise_completion(completion: ChatCompletion) -> ProviderResponse:
-    """Extract content and finish_reason from a completed Groq ChatCompletion."""
+    """Extract content, finish_reason, and token usage from a completed Groq ChatCompletion."""
     choice = completion.choices[0]
     content = choice.message.content or ""
     finish_reason = choice.finish_reason or "stop"
-    return ProviderResponse(content=content, finish_reason=finish_reason, is_error=False)
+    
+    # Extract token usage if available
+    input_tokens = None
+    output_tokens = None
+    if hasattr(completion, 'usage') and completion.usage is not None:
+        input_tokens = completion.usage.prompt_tokens
+        output_tokens = completion.usage.completion_tokens
+    
+    return ProviderResponse(
+        content=content,
+        finish_reason=finish_reason,
+        is_error=False,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+    )
 
 
 def _error_response(message: str, finish_reason: str) -> ProviderResponse:

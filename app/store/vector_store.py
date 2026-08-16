@@ -1,5 +1,6 @@
 """Vector read/write + top-k similarity query (FR1)."""
 
+import logging
 import os
 import time
 
@@ -8,6 +9,8 @@ from redisvl.query import VectorQuery
 
 from app.core.embeddings import EMBEDDING_MODEL_VERSION
 from app.store.redis_client import get_redis_client
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Schema
@@ -21,6 +24,8 @@ _RETURN_FIELDS = [
     "created_at",
     "ttl_seconds",
     "hit_count",
+    "input_tokens",
+    "output_tokens",
 ]
 
 
@@ -54,6 +59,8 @@ def _make_schema(index_name: str) -> dict:
             {"name": "created_at", "type": "numeric"},
             {"name": "ttl_seconds", "type": "numeric"},
             {"name": "hit_count", "type": "numeric"},
+            {"name": "input_tokens", "type": "numeric"},
+            {"name": "output_tokens", "type": "numeric"},
         ],
     }
 
@@ -92,8 +99,23 @@ def store_entry(
     embedding: list[float],
     response_text: str,
     original_prompt: str,
+    ttl_seconds: int = 86400,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
 ) -> None:
-    """Persist a cache entry (embedding + metadata) into the vector store."""
+    """Persist a cache entry (embedding + metadata) into the vector store.
+
+    Args:
+        cache_key:      Deterministic key built from request parameters.
+        embedding:      384-dim float32 vector for the prompt.
+        response_text:  The provider response to cache.
+        original_prompt: The raw user prompt (stored for observability).
+        ttl_seconds:    TTL for this entry in seconds.  Callers should
+                        obtain this from the TTL classifier (FR3.1).
+                        Defaults to 86 400 s (24 h) for backward compat.
+        input_tokens:   Number of input tokens from provider usage (optional).
+        output_tokens:  Number of output tokens from provider usage (optional).
+    """
     try:
         import numpy as np
 
@@ -105,8 +127,10 @@ def store_entry(
             "original_prompt": original_prompt,
             "embedding_model_version": EMBEDDING_MODEL_VERSION,
             "created_at": int(time.time()),
-            "ttl_seconds": 86400,
+            "ttl_seconds": ttl_seconds,
             "hit_count": 0,
+            "input_tokens": input_tokens or 0,
+            "output_tokens": output_tokens or 0,
         }
         index.load([record], id_field="cache_key")
     except VectorStoreConnectionError:
@@ -138,6 +162,13 @@ def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
             # redisvl returns cosine *distance*; convert to similarity.
             distance = float(item.get("vector_distance", 1.0))
             score = 1.0 - distance
+            
+            # Extract tokens safely: return None if not found (for backward compat)
+            input_tokens_raw = item.get("input_tokens")
+            output_tokens_raw = item.get("output_tokens")
+            input_tokens = int(input_tokens_raw) if input_tokens_raw else None
+            output_tokens = int(output_tokens_raw) if output_tokens_raw else None
+            
             results.append(
                 {
                     "cache_key": _decode(item.get("cache_key", "")),
@@ -147,6 +178,8 @@ def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
                     "created_at": _to_int(item.get("created_at", 0)),
                     "ttl_seconds": _to_int(item.get("ttl_seconds", 86400)),
                     "hit_count": _to_int(item.get("hit_count", 0)),
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
                     "score": score,
                 }
             )
@@ -158,6 +191,52 @@ def query_top_k(embedding: list[float], k: int = 5) -> list[dict]:
         raise
     except Exception as exc:
         raise VectorStoreConnectionError(f"Failed to query top-k: {exc}") from exc
+
+
+def delete_entry(cache_key: str) -> bool:
+    """Delete a single cache entry by its exact cache_key.
+
+    Returns:
+        True if the entry existed and was deleted, False if it was not found.
+    """
+    try:
+        index = _get_index()
+        prefix = index.prefix
+        redis_key = f"{prefix}:{cache_key}".encode()
+        deleted = get_redis_client().delete(redis_key)
+        return bool(deleted)
+    except VectorStoreConnectionError:
+        raise
+    except Exception as exc:
+        raise VectorStoreConnectionError(f"Failed to delete entry: {exc}") from exc
+
+
+def delete_all_entries() -> int:
+    """Delete every entry in the cache index.
+
+    Returns:
+        Number of keys deleted (best-effort count; 0 on an empty cache).
+    """
+    try:
+        index = _get_index()
+        prefix = index.prefix
+        redis = get_redis_client()
+        # Scan for all keys matching the index prefix and delete in batches.
+        cursor = 0
+        total_deleted = 0
+        pattern = f"{prefix}:*".encode()
+        while True:
+            cursor, keys = redis.scan(cursor, match=pattern, count=500)
+            if keys:
+                total_deleted += redis.delete(*keys)
+            if cursor == 0:
+                break
+        logger.info("Cache cleared: %d entries deleted", total_deleted)
+        return total_deleted
+    except VectorStoreConnectionError:
+        raise
+    except Exception as exc:
+        raise VectorStoreConnectionError(f"Failed to clear cache: {exc}") from exc
 
 
 def increment_hit_count(cache_key: str) -> None:

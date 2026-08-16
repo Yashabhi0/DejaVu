@@ -50,6 +50,12 @@ class ApiSettings(BaseSettings):
         le=1.0,
         description="Cosine-similarity threshold above which a cache hit is declared.",
     )
+    near_miss_threshold: float = Field(
+        0.70,
+        ge=0.0,
+        le=1.0,
+        description="Lower bound cosine-similarity threshold for near-miss tracking.",
+    )
     cache_ttl_default_seconds: int = Field(
         86400,
         gt=0,

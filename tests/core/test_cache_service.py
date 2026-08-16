@@ -208,7 +208,7 @@ async def test_lookup_returns_correct_response_text():
 async def test_lookup_returns_miss_on_redis_error():
     """A Redis error during lookup() returns a miss rather than propagating."""
     with patch(
-        "app.core.similarity.query_top_k",
+        "app.store.vector_store.query_top_k",
         side_effect=Exception("Redis connection refused"),
     ):
         with pytest.raises(Exception):

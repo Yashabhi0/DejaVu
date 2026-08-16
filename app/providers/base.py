@@ -42,6 +42,14 @@ class ProviderResponse(BaseModel):
         default=False,
         description="True when the provider returned an error; content holds the message.",
     )
+    input_tokens: int | None = Field(
+        default=None,
+        description="Number of input tokens used (from provider usage). None if unavailable.",
+    )
+    output_tokens: int | None = Field(
+        default=None,
+        description="Number of output tokens generated (from provider usage). None if unavailable.",
+    )
 
     model_config = {"frozen": True}
 

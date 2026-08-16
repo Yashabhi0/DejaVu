@@ -8,6 +8,7 @@ logic lives here; all behaviour belongs in the respective api/ modules.
 
 from __future__ import annotations
 
+import logging
 import os
 
 from fastapi import FastAPI
@@ -15,6 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
 
 from app.api import admin, auth, health, proxy
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Déjà Vu — Semantic Cache Proxy",
@@ -24,6 +27,28 @@ app = FastAPI(
     ),
     version="0.1.0",
 )
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    """Initialise runtime singletons on server startup (FR3.3)."""
+    # Initialise the ThresholdPolicy singleton from ApiSettings so that
+    # GET /admin/threshold has a value immediately, and optional Redis
+    # persistence restores any previously-set runtime override.
+    try:
+        from app.config import get_settings
+        from app.core.threshold_policy import init_policy
+
+        settings = get_settings()
+        policy = init_policy(settings.similarity_threshold_default)
+        # Load any persisted override from Redis (best-effort; never blocks startup).
+        await policy.load_from_redis()
+        logger.info(
+            "ThresholdPolicy ready: base_threshold=%.4f", policy.base_threshold
+        )
+    except Exception as exc:
+        # Never crash startup over optional policy initialisation.
+        logger.warning("ThresholdPolicy startup init failed (non-fatal): %s", exc)
 
 # CORS — allow the Vite dev-server (or deployed frontend) to call the API.
 # Origin is configurable via FRONTEND_ORIGIN in .env (default localhost:5173).
@@ -35,7 +60,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[_frontend_origin],
     allow_credentials=True,
-    allow_methods=["POST", "GET", "OPTIONS"],
+    allow_methods=["POST", "GET", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
     expose_headers=["X-Cache"],   # required so the browser can read X-Cache
 )

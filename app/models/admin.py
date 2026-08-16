@@ -4,15 +4,11 @@ Admin endpoint request/response schemas.
 Single responsibility: define the wire shapes for cache-administration
 operations. These models are pure data contracts — no cache logic, no
 imports from app.core or app.store.
-
-ThresholdTest shapes are marked PROVISIONAL — the exact fields depend
-on the cache_service.threshold_test() signature to be confirmed with
-Person A before Phase 6.
 """
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ── Cache invalidation ──────────────────────────────────────────────────
@@ -126,3 +122,86 @@ class ThresholdTestResponse(BaseModel):
     )
 
     model_config = {"extra": "ignore"}
+
+
+# ── FR3.2 — Cache invalidation by exact key ─────────────────────────────
+
+
+class InvalidateByKeyRequest(BaseModel):
+    """Request body for DELETE /admin/cache/entry/{cache_key} (FR3.2)."""
+
+    # cache_key is taken from the path parameter, not the body.
+    # This model is kept for any future JSON-body variant.
+    model_config = {"extra": "forbid"}
+
+
+class InvalidateByKeyResponse(BaseModel):
+    """Response body for the invalidate-by-key endpoint."""
+
+    deleted: bool = Field(
+        ...,
+        description="True if the entry was found and deleted; False if it was not found.",
+    )
+    cache_key: str = Field(..., description="The cache key that was targeted.")
+
+    model_config = {"extra": "forbid"}
+
+
+class ClearCacheResponse(BaseModel):
+    """Response body for DELETE /admin/cache (full cache clear)."""
+
+    deleted_count: int = Field(
+        ...,
+        description="Number of cache entries that were removed.",
+    )
+    status: str = Field(
+        default="cache_cleared",
+        description="Confirmation that the full cache clear was executed.",
+    )
+
+    model_config = {"extra": "forbid"}
+
+
+# ── FR3.3 — Threshold GET / SET ─────────────────────────────────────────
+
+
+class ThresholdResponse(BaseModel):
+    """Response body for GET /admin/threshold (FR3.3)."""
+
+    threshold: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description="Current similarity threshold in use for cache lookups.",
+    )
+
+    model_config = {"extra": "forbid"}
+
+
+class ThresholdUpdateRequest(BaseModel):
+    """Request body for PUT /admin/threshold (FR3.3)."""
+
+    threshold: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description="New similarity threshold to apply immediately (0.0–1.0).",
+    )
+
+    model_config = {"extra": "forbid"}
+
+    @field_validator("threshold")
+    @classmethod
+    def threshold_in_range(cls, v: float) -> float:
+        if not (0.0 <= v <= 1.0):
+            raise ValueError("threshold must be between 0.0 and 1.0")
+        return v
+
+
+class ThresholdUpdateResponse(BaseModel):
+    """Response body for PUT /admin/threshold (FR3.3)."""
+
+    previous: float = Field(..., description="Threshold value before the update.")
+    current: float = Field(..., description="Threshold value after the update.")
+
+    model_config = {"extra": "forbid"}

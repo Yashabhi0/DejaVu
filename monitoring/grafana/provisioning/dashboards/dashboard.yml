@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: 'DejaVu Dashboards'
+    orgId: 1
+    folder: ''
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: 'D:/folder/github/semantic-cache-proxy/monitoring/grafana/dashboards'

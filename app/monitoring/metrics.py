@@ -39,6 +39,30 @@ estimated_cost_savings_total = Counter(
     "Cumulative estimated USD saved by serving responses from cache instead of the provider.",
 )
 
+# ── LLM token usage (FR4.1) ─────────────────────────────────────────────
+
+llm_input_tokens_total = Counter(
+    "dejavu_llm_input_tokens_total",
+    "Total input tokens sent to the LLM provider (cache misses only).",
+)
+
+llm_output_tokens_total = Counter(
+    "dejavu_llm_output_tokens_total",
+    "Total output tokens received from the LLM provider (cache misses only).",
+)
+
+llm_requests_total = Counter(
+    "dejavu_llm_requests_total",
+    "Total requests forwarded to the LLM provider (cache misses, including errors).",
+)
+
+# ── Cost tracking (FR4.1) ───────────────────────────────────────────────
+
+llm_cost_usd_total = Counter(
+    "dejavu_llm_cost_usd_total",
+    "Cumulative USD cost of all requests to the LLM provider (cache misses only).",
+)
+
 # ── Cache size ──────────────────────────────────────────────────────────
 
 cache_size_gauge = Gauge(
