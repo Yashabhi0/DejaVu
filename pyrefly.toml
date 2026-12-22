@@ -1,2 +1,2 @@
 # Pyrefly static analysis configuration
-search_paths = ["."]
+search_path = ["."]

@@ -23,7 +23,6 @@ guard.
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -41,11 +40,19 @@ from app.models.admin import (
     ThresholdResponse,
     ThresholdUpdateRequest,
     ThresholdUpdateResponse,
+    # Stage 5 — Migration
+    DropIndexResponse,
+    MigrationRunRequest,
+    MigrationRunResponse,
 )
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+router = APIRouter(
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(require_admin_session)],
+)
 
 # ── Cache service imports ───────────────────────────────────────────────
 try:
@@ -190,7 +197,6 @@ async def update_threshold(body: ThresholdUpdateRequest) -> ThresholdUpdateRespo
 )
 async def invalidate_cache(
     body: InvalidateRequest,
-    _admin: Annotated[dict[str, Any], Depends(require_admin_session)],
 ) -> InvalidateResponse:
     """Legacy broad-brush invalidation (Phase 6 full implementation pending)."""
     if not _CACHE_AVAILABLE or _cache_invalidate is None:
@@ -229,7 +235,6 @@ async def invalidate_cache(
 )
 async def threshold_test(
     body: ThresholdTestRequest,
-    _admin: Annotated[dict[str, Any], Depends(require_admin_session)],
 ) -> ThresholdTestResponse:
     """Test a candidate threshold against the live cache without changing it."""
     if not _CACHE_AVAILABLE or _cache_threshold_test is None:
@@ -252,3 +257,53 @@ async def threshold_test(
         best_similarity_score=result.best_similarity_score,
         matched_prompt_preview=result.matched_prompt_preview,
     )
+
+
+# ===========================================================================
+# Stage 5 — Migration Endpoints (FR6.1–FR6.5)
+# ===========================================================================
+
+
+@router.post(
+    "/migration/run",
+    response_model=MigrationRunResponse,
+    summary="(FR6.1-FR6.5) Run embedding version migration and re-embedding",
+)
+async def execute_migration(body: MigrationRunRequest) -> MigrationRunResponse:
+    """Scan old index for valuable entries (hit_count >= min_hit_count), re-embed with current model, store in new index."""
+    from app.services.migration_service import run_migration
+
+    try:
+        res = run_migration(
+            old_index_name=body.old_index_name,
+            min_hit_count=body.min_hit_count,
+            drop_old_index_after=body.drop_old_index_after,
+        )
+        return MigrationRunResponse(**res)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Migration failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Migration failed: {exc}") from exc
+
+
+@router.delete(
+    "/migration/index/{index_name}",
+    response_model=DropIndexResponse,
+    summary="(FR6.5) Atomic old-index drop",
+)
+async def drop_old_index_endpoint(index_name: str) -> DropIndexResponse:
+    """Safely drop a specified old index and purge its prefixed keys. Refuses to drop current active index."""
+    from app.store.vector_store import drop_index_and_keys
+
+    try:
+        dropped = drop_index_and_keys(index_name)
+        if not dropped:
+            raise HTTPException(status_code=404, detail=f"Index '{index_name}' not found or already deleted.")
+        return DropIndexResponse(status="dropped", dropped_index=index_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Drop index failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Drop index failed: {exc}") from exc
+

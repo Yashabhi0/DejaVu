@@ -45,7 +45,7 @@ class ApiSettings(BaseSettings):
 
     # Cache tuning
     similarity_threshold_default: float = Field(
-        0.95,
+        0.92,
         ge=0.0,
         le=1.0,
         description="Cosine-similarity threshold above which a cache hit is declared.",
@@ -75,6 +75,20 @@ class ApiSettings(BaseSettings):
     google_client_secret: SecretStr = Field(
         default=SecretStr(""),
         description="Google OAuth 2.0 client secret for the admin dashboard.",
+    )
+    secure_cookie: bool = Field(
+        default=False,
+        description="Set Secure flag on admin session cookies. Recommended True behind TLS in production.",
+    )
+
+    # Dual-index migration
+    previous_embedding_model_version: str = Field(
+        default="",
+        description="Previous embedding model version for dual-index lookup window.",
+    )
+    previous_cache_index_name: str = Field(
+        default="",
+        description="Explicit previous Redis vector index name for dual-index lookup.",
     )
 
     # Session / JWT signing

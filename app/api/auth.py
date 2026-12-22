@@ -63,5 +63,5 @@ async def callback(
     )
     token = create_session_token(user_info=user_info, settings=settings)
     response = RedirectResponse(url=_LOGIN_SUCCESS_REDIRECT)
-    set_session_cookie(response, token)
+    set_session_cookie(response, token, settings=settings)
     return response

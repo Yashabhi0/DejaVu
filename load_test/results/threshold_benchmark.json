@@ -1,0 +1,311 @@
+{
+  "metadata": {
+    "timestamp": "2026-08-16 14:49:25",
+    "canonical_prompt": "What is the capital of France?",
+    "embedding_model": "all-MiniLM-L6-v2",
+    "thresholds_tested": [
+      0.94,
+      0.93,
+      0.92,
+      0.91,
+      0.9
+    ]
+  },
+  "threshold_evaluations": [
+    {
+      "threshold": 0.94,
+      "canonical_seed_similarity": 1.0,
+      "semantic_hits": 1,
+      "semantic_misses": 2,
+      "false_semantic_hits": 0,
+      "safety_indicator": "SAFE (High Precision)",
+      "prompt_evaluations": [
+        {
+          "prompt": "What is the capital of France?",
+          "category": "canonical",
+          "similarity_score": 1.0,
+          "result": "SEED",
+          "is_hit": true
+        },
+        {
+          "prompt": "Which city is the capital of France?",
+          "category": "equivalent",
+          "similarity_score": 0.941636,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "Can you tell me the capital city of France?",
+          "category": "equivalent",
+          "similarity_score": 0.917883,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What city serves as France's capital?",
+          "category": "equivalent",
+          "similarity_score": 0.924092,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is the capital of Germany?",
+          "category": "unrelated",
+          "similarity_score": 0.663238,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is Python?",
+          "category": "unrelated",
+          "similarity_score": 0.166757,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "How does photosynthesis work?",
+          "category": "unrelated",
+          "similarity_score": 0.063859,
+          "result": "MISS",
+          "is_hit": false
+        }
+      ]
+    },
+    {
+      "threshold": 0.93,
+      "canonical_seed_similarity": 1.0,
+      "semantic_hits": 1,
+      "semantic_misses": 2,
+      "false_semantic_hits": 0,
+      "safety_indicator": "SAFE (High Precision)",
+      "prompt_evaluations": [
+        {
+          "prompt": "What is the capital of France?",
+          "category": "canonical",
+          "similarity_score": 1.0,
+          "result": "SEED",
+          "is_hit": true
+        },
+        {
+          "prompt": "Which city is the capital of France?",
+          "category": "equivalent",
+          "similarity_score": 0.941636,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "Can you tell me the capital city of France?",
+          "category": "equivalent",
+          "similarity_score": 0.917883,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What city serves as France's capital?",
+          "category": "equivalent",
+          "similarity_score": 0.924092,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is the capital of Germany?",
+          "category": "unrelated",
+          "similarity_score": 0.663238,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is Python?",
+          "category": "unrelated",
+          "similarity_score": 0.166757,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "How does photosynthesis work?",
+          "category": "unrelated",
+          "similarity_score": 0.063859,
+          "result": "MISS",
+          "is_hit": false
+        }
+      ]
+    },
+    {
+      "threshold": 0.92,
+      "canonical_seed_similarity": 1.0,
+      "semantic_hits": 2,
+      "semantic_misses": 1,
+      "false_semantic_hits": 0,
+      "safety_indicator": "SAFE (High Precision)",
+      "prompt_evaluations": [
+        {
+          "prompt": "What is the capital of France?",
+          "category": "canonical",
+          "similarity_score": 1.0,
+          "result": "SEED",
+          "is_hit": true
+        },
+        {
+          "prompt": "Which city is the capital of France?",
+          "category": "equivalent",
+          "similarity_score": 0.941636,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "Can you tell me the capital city of France?",
+          "category": "equivalent",
+          "similarity_score": 0.917883,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What city serves as France's capital?",
+          "category": "equivalent",
+          "similarity_score": 0.924092,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "What is the capital of Germany?",
+          "category": "unrelated",
+          "similarity_score": 0.663238,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is Python?",
+          "category": "unrelated",
+          "similarity_score": 0.166757,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "How does photosynthesis work?",
+          "category": "unrelated",
+          "similarity_score": 0.063859,
+          "result": "MISS",
+          "is_hit": false
+        }
+      ]
+    },
+    {
+      "threshold": 0.91,
+      "canonical_seed_similarity": 1.0,
+      "semantic_hits": 3,
+      "semantic_misses": 0,
+      "false_semantic_hits": 0,
+      "safety_indicator": "SAFE (High Precision)",
+      "prompt_evaluations": [
+        {
+          "prompt": "What is the capital of France?",
+          "category": "canonical",
+          "similarity_score": 1.0,
+          "result": "SEED",
+          "is_hit": true
+        },
+        {
+          "prompt": "Which city is the capital of France?",
+          "category": "equivalent",
+          "similarity_score": 0.941636,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "Can you tell me the capital city of France?",
+          "category": "equivalent",
+          "similarity_score": 0.917883,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "What city serves as France's capital?",
+          "category": "equivalent",
+          "similarity_score": 0.924092,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "What is the capital of Germany?",
+          "category": "unrelated",
+          "similarity_score": 0.663238,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is Python?",
+          "category": "unrelated",
+          "similarity_score": 0.166757,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "How does photosynthesis work?",
+          "category": "unrelated",
+          "similarity_score": 0.063859,
+          "result": "MISS",
+          "is_hit": false
+        }
+      ]
+    },
+    {
+      "threshold": 0.9,
+      "canonical_seed_similarity": 1.0,
+      "semantic_hits": 3,
+      "semantic_misses": 0,
+      "false_semantic_hits": 0,
+      "safety_indicator": "SAFE (High Precision)",
+      "prompt_evaluations": [
+        {
+          "prompt": "What is the capital of France?",
+          "category": "canonical",
+          "similarity_score": 1.0,
+          "result": "SEED",
+          "is_hit": true
+        },
+        {
+          "prompt": "Which city is the capital of France?",
+          "category": "equivalent",
+          "similarity_score": 0.941636,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "Can you tell me the capital city of France?",
+          "category": "equivalent",
+          "similarity_score": 0.917883,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "What city serves as France's capital?",
+          "category": "equivalent",
+          "similarity_score": 0.924092,
+          "result": "HIT",
+          "is_hit": true
+        },
+        {
+          "prompt": "What is the capital of Germany?",
+          "category": "unrelated",
+          "similarity_score": 0.663238,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "What is Python?",
+          "category": "unrelated",
+          "similarity_score": 0.166757,
+          "result": "MISS",
+          "is_hit": false
+        },
+        {
+          "prompt": "How does photosynthesis work?",
+          "category": "unrelated",
+          "similarity_score": 0.063859,
+          "result": "MISS",
+          "is_hit": false
+        }
+      ]
+    }
+  ]
+}

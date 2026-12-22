@@ -1,0 +1,101 @@
+{
+  "metadata": {
+    "timestamp": "2026-08-16 16:44:58",
+    "url": "http://localhost:8000/v1/chat/completions",
+    "model": "llama-3.3-70b-versatile",
+    "concurrency": 4,
+    "total_requests_configured": 10,
+    "total_duration_seconds": 214.41,
+    "requests_per_second": 0.05,
+    "max_retries": 5
+  },
+  "summary": {
+    "total_requests": 10,
+    "successful_requests": 8,
+    "error_requests": 2,
+    "total_retries": 13,
+    "cache_misses": 2,
+    "exact_hits": 6,
+    "semantic_hits": 0,
+    "total_hits": 6,
+    "overall_hit_rate_pct": 75.0,
+    "exact_hit_rate_pct": 75.0,
+    "semantic_hit_rate_pct": 0.0
+  },
+  "latency_ms": {
+    "overall": {
+      "p50": 1635.46,
+      "p95": 122865.6,
+      "p99": 173311.16,
+      "min": 711.18,
+      "max": 185922.54,
+      "avg": 24994.78
+    },
+    "miss": {
+      "p50": 95841.2,
+      "p95": 176914.41,
+      "p99": 184120.92,
+      "min": 5759.85,
+      "max": 185922.54,
+      "avg": 95841.2
+    },
+    "exact_hit": {
+      "p50": 1612.19,
+      "p95": 1840.35,
+      "p99": 1891.1,
+      "min": 711.18,
+      "max": 1903.79,
+      "avg": 1379.31
+    },
+    "semantic_hit": {
+      "p50": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "avg": 0.0
+    }
+  },
+  "estimated_groq_pricing_usd": {
+    "input_price_per_1m": 0.59,
+    "output_price_per_1m": 0.79,
+    "cost_per_request_usd": 0.000142,
+    "total_cost_without_cache_usd": 0.001136,
+    "actual_cost_with_cache_usd": 0.000284,
+    "estimated_cost_savings_usd": 0.000852
+  },
+  "error_diagnostics": [
+    {
+      "index": 5,
+      "prompt_type": "semantic_cluster",
+      "prompt": "Can you explain the architecture used by DejaVu in benchmark 2a6746e483?",
+      "status_code": 500,
+      "url": "http://localhost:8000/v1/chat/completions",
+      "retries": 5,
+      "exception_type": "ReadError",
+      "exception_message": "",
+      "relevant_headers": {},
+      "response_body": null
+    },
+    {
+      "index": 9,
+      "prompt_type": "semantic_cluster",
+      "prompt": "Describe how the DejaVu benchmark system works for test 2a6746e483.",
+      "status_code": 500,
+      "url": "http://localhost:8000/v1/chat/completions",
+      "retries": 5,
+      "exception_type": "ConnectError",
+      "exception_message": "All connection attempts failed",
+      "relevant_headers": {},
+      "response_body": null
+    }
+  ],
+  "convergence_curve": [
+    {
+      "request_count": 10,
+      "cumulative_hits": 6,
+      "cumulative_misses": 2,
+      "hit_rate_pct": 75.0
+    }
+  ]
+}

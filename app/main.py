@@ -31,10 +31,15 @@ app = FastAPI(
 
 @app.on_event("startup")
 async def _startup() -> None:
-    """Initialise runtime singletons on server startup (FR3.3)."""
-    # Initialise the ThresholdPolicy singleton from ApiSettings so that
-    # GET /admin/threshold has a value immediately, and optional Redis
-    # persistence restores any previously-set runtime override.
+    """Initialise runtime singletons and vector index on server startup (FR3.3)."""
+    try:
+        from app.store.vector_store import create_index_if_not_exists
+
+        create_index_if_not_exists()
+        logger.info("Vector index ready.")
+    except Exception as exc:
+        logger.warning("Vector index startup init failed (non-fatal): %s", exc)
+
     try:
         from app.config import get_settings
         from app.core.threshold_policy import init_policy

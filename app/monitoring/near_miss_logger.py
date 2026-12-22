@@ -61,7 +61,7 @@ def record_lookup_outcome(
         return
 
     eff_hit_threshold = hit_threshold if hit_threshold is not None else (
-        threshold if threshold is not None else 0.95
+        threshold if threshold is not None else 0.92
     )
     eff_near_miss_threshold = near_miss_threshold if near_miss_threshold is not None else _NEAR_MISS_LOW
 

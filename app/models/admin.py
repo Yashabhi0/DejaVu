@@ -205,3 +205,50 @@ class ThresholdUpdateResponse(BaseModel):
     current: float = Field(..., description="Threshold value after the update.")
 
     model_config = {"extra": "forbid"}
+
+
+# ── Stage 5 — Embedding Version Migration Models ───────────────────────
+
+
+class MigrationRunRequest(BaseModel):
+    """Request body for POST /admin/migration/run."""
+
+    old_index_name: str = Field(
+        ...,
+        min_length=1,
+        description="Name of the previous vector index to scan and migrate entries from.",
+    )
+    min_hit_count: int = Field(
+        default=0,
+        ge=0,
+        description="Minimum hit_count threshold to select high-value entries for re-embedding.",
+    )
+    drop_old_index_after: bool = Field(
+        default=False,
+        description="Safely drop the old index and purge its keys after successful migration.",
+    )
+
+    model_config = {"extra": "forbid"}
+
+
+class MigrationRunResponse(BaseModel):
+    """Response body for POST /admin/migration/run."""
+
+    status: str = Field(..., description="Migration result status.")
+    old_index_name: str = Field(..., description="Source old index name.")
+    new_index_name: str = Field(..., description="Target active index name.")
+    total_scanned: int = Field(..., description="Number of entries matching criteria.")
+    total_migrated: int = Field(..., description="Number of entries successfully re-embedded and stored.")
+    dropped_old_index: bool = Field(..., description="True if old index was dropped after migration.")
+
+    model_config = {"extra": "forbid"}
+
+
+class DropIndexResponse(BaseModel):
+    """Response body for DELETE /admin/migration/index/{index_name}."""
+
+    status: str = Field(..., description="Drop operation status.")
+    dropped_index: str = Field(..., description="Name of the index that was dropped.")
+
+    model_config = {"extra": "forbid"}
+
