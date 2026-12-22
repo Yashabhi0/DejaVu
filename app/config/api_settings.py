@@ -45,7 +45,7 @@ class ApiSettings(BaseSettings):
 
     # Cache tuning
     similarity_threshold_default: float = Field(
-        0.95,
+        0.92,
         ge=0.0,
         le=1.0,
         description="Cosine-similarity threshold above which a cache hit is declared.",

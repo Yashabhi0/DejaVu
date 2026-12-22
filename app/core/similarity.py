@@ -4,7 +4,7 @@ import os
 
 from app.store.vector_store import query_top_k
 
-_DEFAULT_THRESHOLD = float(os.environ.get("SIMILARITY_THRESHOLD_DEFAULT", "0.95"))
+_DEFAULT_THRESHOLD = float(os.environ.get("SIMILARITY_THRESHOLD_DEFAULT", "0.92"))
 
 
 def find_cache_hit(
@@ -21,7 +21,7 @@ def find_cache_hit(
     Args:
         prompt_embedding: Pre-computed 384-dim vector for the incoming prompt.
         threshold: Minimum cosine similarity to count as a hit. Falls back to
-            the ``SIMILARITY_THRESHOLD_DEFAULT`` env var, then ``0.95``.
+            the ``SIMILARITY_THRESHOLD_DEFAULT`` env var, then ``0.92``.
 
     Returns:
         The best-matching cache entry dict (with at minimum ``cache_key``,

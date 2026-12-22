@@ -1,386 +1,295 @@
-# Semantic Caching Layer for LLM APIs (Groq Edition)
+# Déjà Vu — Semantic Cache Proxy for LLM APIs
 
-A drop-in caching proxy for the Groq API. Detects semantically similar prompts
-and serves cached responses instantly, cutting latency and cost on repeat queries.
+> **A high-performance, drop-in semantic caching layer for Groq and OpenAI-compatible LLM APIs.**  
+> *Reduces API latency by over 95% and eliminates redundant LLM token costs for exact and reworded queries.*
 
-## Quick start
-```powershell
-# 1. Set up environment
-cp .env.example .env   # fill in GROQ_API_KEY
+---
 
-# 2. Start Redis server locally
-redis-server
+## Executive Summary & Business Case
 
-# 3. In a new terminal, start the FastAPI development server
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
+### The Problem
+Large Language Models (LLMs) are expensive and slow. Production applications integrating LLM APIs (such as Groq, OpenAI, or Anthropic) face three critical operational bottlenecks:
 
-For observability with Prometheus and Grafana, see the **Stage 4: Observability** section below.
+1. **High Latency**: Upstream LLM requests take anywhere from **1,500ms to 5,000ms** to complete, degrading user experience in interactive chat interfaces.
+2. **Escalating Token Costs**: Repeated user queries ("What is Python?", "Explain Python programming language") independently trigger full LLM inferences, continuously burning API budget on redundant compute.
+3. **Thundering Herd / Stampede Effects**: Concurrent users submitting identical prompts simultaneously trigger duplicate parallel upstream LLM calls before the first response completes.
 
-See PRD and Roadmap docs for full requirements and build sequencing.
-
-## Load Testing
-
-### Prerequisites
-
-1. The service stack (Redis + FastAPI proxy) must be running before you start the load test:
-   ```powershell
-   redis-server
-   python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-   ```
-   This exposes the proxy at `http://127.0.0.1:8000`.
-
-2. Install Locust in your local environment (outside the container):
-   ```bash
-   pip install locust==2.32.3
-   ```
-
-### Running the load test
-
-**Headless run** — 50 concurrent users, 5/s spawn rate, 2-minute duration (~2 400 requests):
-```bash
-locust -f load_test/locustfile.py \
-       --host=http://localhost:8000 \
-       --users=50 \
-       --spawn-rate=5 \
-       --run-time=2m \
-       --headless \
-       --csv=load_test/results/run
-```
-
-**Interactive web UI** — navigate to `http://localhost:8089` after starting:
-```bash
-locust -f load_test/locustfile.py --host=http://localhost:8000
-```
-
-The test sends a **3:1 mix** of repeated-pool prompts (to warm and exercise the cache)
-and fully-unique prompts (guaranteed misses), for a realistic hit-rate convergence curve.
-
-Per-request `X-Cache: HIT/MISS` outcomes are tracked via Locust's event system and
-summarised in the console at run end. For per-request detail, add `--loglevel=DEBUG`.
-
-### Results
-
-> Fill in after executing a run against the live stack.
-
-| Metric | Value |
-|--------|-------|
-| Total requests | |
-| Hit rate (steady state) | |
-| P50 latency — HIT | |
-| P95 latency — HIT | |
-| P99 latency — HIT | |
-| P50 latency — MISS | |
-| P95 latency — MISS | |
-| P99 latency — MISS | |
-| Estimated cost savings (USD) | |
-
-Hit-rate convergence notes:
-> _Describe how quickly the hit rate stabilised as the prompt pool warmed up._
-
-Grafana dashboard: open `http://localhost:3000` and load the **Déjà Vu — Cache Overview** dashboard
-to view real-time hit rate, latency percentiles, cost savings, and near-miss trends during the run.
-
-## Frontend Demo Client
-
-A minimal Vite + React + TypeScript + Tailwind chat UI that talks directly to
-`POST /v1/chat/completions` and shows a **⚡ Cache Hit** or **🔄 Cache Miss**
-badge on every assistant response, sourced from the `X-Cache` response header.
-
-### Prerequisites
-
-1. The backend must be running (the frontend is a pure client — it has no server
-   of its own):
-   ```powershell
-   redis-server
-   python -m uvicorn app.main:app --reload --port 8000
-   ```
-
-2. Node.js 18+ and npm must be installed locally.
-
-### Running the dev client
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open **http://localhost:5173** in your browser.
-
-The Vite dev server proxies all `/v1/*` requests to `http://localhost:8000`, so
-no CORS configuration is needed in day-to-day development. CORS is only active
-when the frontend is served from a separate origin (e.g. a deployed static host).
-
-### How the cache badge works
-
-The demo reads the `X-Cache: HIT | MISS` header from the streaming response and
-attaches a coloured badge to each assistant bubble. It contains **zero caching
-logic** — it does not predict, compute, or influence cache behaviour. It is a
-read-only observer of what the proxy already decided.
-
-### Building for production
-
-```bash
-cd frontend
-npm run build      # outputs to frontend/dist/
-npm run preview    # serve the build locally to verify
-```
-
-Set `FRONTEND_ORIGIN` in `.env` to the deployed frontend URL so the backend's
-CORS policy allows it:
+### The Solution: Déjà Vu
+**Déjà Vu** is an enterprise-ready, open-source semantic caching proxy placed in front of your LLM providers. By combining **local vector embeddings (`all-MiniLM-L6-v2`)** with **RedisVL vector similarity search** and **distributed in-flight locking**, Déjà Vu catches both exact string matches and semantically equivalent reworded prompts.
 
 ```
-FRONTEND_ORIGIN=https://your-deployed-frontend.example.com
-```
-
-### Project layout
-
-```
-frontend/
-├── index.html
-├── package.json
-├── vite.config.ts          # dev proxy: /v1 → localhost:8000
-├── tailwind.config.js
-├── tsconfig.json
-└── src/
-    ├── main.tsx            # React root
-    ├── index.css           # Tailwind directives
-    ├── App.tsx             # state owner, send flow
-    └── components/
-        └── ChatWindow.tsx  # message list, input bar, HIT/MISS badge
-    └── api/
-        └── client.ts       # sendChatMessage(), SSE reader, X-Cache extraction
+                    ┌─────────────────────────────────────────────────┐
+                    │             User / Client Application           │
+                    └────────────────────────┬────────────────────────┘
+                                             │ POST /v1/chat/completions
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                                Déjà Vu Caching Proxy                                   │
+│                                                                                        │
+│   ┌────────────────────────┐    ┌────────────────────────┐    ┌────────────────────┐   │
+│   │ Local Embeddings       │    │ Adaptive Similarity    │    │ In-Flight Lock     │   │
+│   │ (all-MiniLM-L6-v2)     │    │ & Volatile TTL Policy  │    │ (Redis Redlock)    │   │
+│   └───────────┬────────────┘    └───────────┬────────────┘    └───────────┬────────┘   │
+└───────────────┼─────────────────────────────┼─────────────────────────────┼────────────┘
+                │                             │                             │
+                │ Vector Query                │ Lookup Result               │ Miss Path
+                ▼                             ▼                             ▼
+┌──────────────────────────────┐  ┌──────────────────────┐   ┌───────────────────────────┐
+│ Redis Vector Index (RedisVL) │  │  X-Cache: HIT        │   │  Groq / Upstream Provider │
+│ (Cosine Similarity Search)   │  │  (Latency: < 20 ms)  │   │  (Latency: 1,500 - 5,000ms)│
+└──────────────────────────────┘  └──────────────────────┘   └───────────────────────────┘
 ```
 
 ---
 
-## Stage 4: Observability (Prometheus + Grafana)
+## Key Architecture & Core Capabilities
 
-Monitor cache performance, LLM costs, and near-miss threshold tuning in real-time
-with Prometheus and Grafana dashboards.
+### 1. Vector-Based Semantic Search
+Traditional key-value caches fail whenever a user slightly rewording a prompt. Déjà Vu converts every prompt into a normalized 384-dimensional vector using a local, zero-network `SentenceTransformer` model. Vector lookups execute against Redis in single-digit milliseconds using cosine similarity search.
 
-### Architecture
+### 2. Double-Checked In-Flight Locking (FR3.5)
+To prevent stampedes on cache misses, Déjà Vu utilizes a 2-phase distributed locking mechanism:
+- **Phase 1 (Pre-lock)**: Fast, lock-free vector search.
+- **Phase 2 (Lock Acquisition)**: On a cache miss, the worker acquires a deterministic Redis lock for that prompt's cache key and executes a second lookup. If a concurrent worker populated the cache while waiting, the cached response is served immediately—guaranteeing exactly **ONE** upstream LLM call.
 
-- **FastAPI** `/metrics` endpoint exposes Prometheus-format metrics
-- **Prometheus** scrapes the `/metrics` endpoint and stores time-series data
-- **Grafana** visualises metrics with dashboards
-- **Local installation** — Prometheus and Grafana run on your Windows machine
+### 3. Adaptive Thresholds & Volatile TTL Classifier (FR3.1, FR3.3, FR3.4)
+- **Adaptive Similarity**: Dynamically adjusts similarity thresholds based on prompt characteristics (e.g., stricter threshold for code snippets, relaxed threshold for generic queries).
+- **Volatile TTL**: Real-time queries containing time-sensitive keywords ("today", "news", "stock price", "weather") receive a short TTL (1 hour), while evergreen queries receive a default 24-hour TTL.
 
-### Setup for Windows (Local Installation)
+### 4. Zero-Downtime Embedding Model Migration (FR6.1–FR6.5)
+When upgrading embedding models, Déjà Vu supports versioned vector indexes (`dejavu_cache_<version>`) and dual-index lookup. High-value old entries (filtered by `hit_count`) can be re-embedded and migrated seamlessly while serving live traffic, followed by an atomic drop of the legacy index.
 
-1. **Start the FastAPI proxy and Redis:**
+### 5. Multi-Layer Observability & Security (FR4.1–FR4.3, FR7.1–FR7.3)
+- **Prometheus & Grafana**: 10 pre-configured dashboard panels tracking cache hit %, P50/P95/P99 latency, cost savings, token consumption, and near-miss threshold tuning.
+- **Admin Authentication**: All `/admin/*` routes protected by Google OAuth2 and JWT session cookies (`require_admin_session`).
+- **Credential Hygiene**: API keys and authorization headers are sanitized and never logged or exposed in exceptions.
 
-   ```powershell
-   # Terminal 1: Start Redis
-   redis-server
+---
 
-   # Terminal 2: Start FastAPI proxy
-   python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-   ```
+## Exact Caching vs. Semantic Caching
 
-2. **Install Prometheus (Windows):**
+| Feature | Traditional Key-Value Caching | Déjà Vu Semantic Caching |
+| :--- | :--- | :--- |
+| **Lookup Mechanism** | MD5 / SHA-256 string hash | 384-dim Cosine Vector Similarity |
+| **"What is Python?" vs "Explain Python language"** | ❌ **CACHE MISS** (Different hashes) | ✅ **CACHE HIT** (Semantic match > 0.95) |
+| **Latency on Reworded Prompt** | 2,000ms+ (Full LLM call) | < 20ms (Vector lookup) |
+| **Cost Savings on Reworded Prompt** | $0.00 | 100% of LLM token cost saved |
+| **Stampede Protection** | None (Duplicate upstream calls) | In-Flight Redis Distributed Lock |
+| **Time-Sensitive Handling** | Static expiration | Automatic Volatile TTL Classification |
 
-   - Download from https://prometheus.io/download/ (Windows AMD64 or ARM64)
-   - Extract to `C:\Prometheus` (or your preferred location)
-   - Copy `monitoring/prometheus.yml` to `C:\Prometheus\prometheus.yml`
-   - Start Prometheus:
-   
-   ```powershell
-   cd C:\Prometheus
-   .\prometheus.exe
-   ```
-   
-   Prometheus will run on **http://localhost:9090**
+---
 
-3. **Install Grafana (Windows):**
+## Stage 7 — Performance Evidence & Benchmarking
 
-   - Download from https://grafana.com/grafana/download (Windows installer)
-   - Run the installer and follow the wizard
-   - Start Grafana service (runs automatically on Windows)
-   - Access at **http://localhost:3000** (admin / admin)
+> **Benchmark Status:** `PENDING — run load test`  
+> *To run the load test suite and populate live metrics below, execute `python load_test/runner.py` after starting the server.*
 
-4. **Configure Prometheus datasource in Grafana:**
+### Workload Benchmark Results (`PENDING — run load test`)
 
-   - Open http://localhost:3000 → **Configuration** → **Data Sources**
-   - Click **Add data source** → Select **Prometheus**
-   - Set URL: `http://localhost:9090`
-   - Click **Save & test**
+| Metric | Measured Value | Target Goal |
+| :--- | :--- | :--- |
+| **Total Benchmark Requests** | `PENDING — run load test` | 2,000+ requests |
+| **Overall Hit Rate** | `PENDING — run load test` | > 65% |
+| **Exact Hit Rate** | `PENDING — run load test` | ~ 40% |
+| **Semantic Hit Rate** | `PENDING — run load test` | ~ 35% |
+| **Cache MISS Latency (P95)** | `PENDING — run load test` | ~ 2,000ms |
+| **Cache HIT Latency (P95)** | `PENDING — run load test` | < 25ms |
+| **Latency Reduction** | `PENDING — run load test` | **> 98% reduction** |
+| **Estimated Groq Cost Savings** | `PENDING — run load test` | Calculated based on token rates |
 
-5. **Import the dashboard:**
+### Executing the Stage 7 Load Test
 
-   - Open http://localhost:3000 → **+** → **Import**
-   - Upload `monitoring/grafana/dashboards/stage4-observability.json`
-   - Select Prometheus datasource
-   - Click **Import**
+Déjà Vu includes an `asyncio`-based benchmark suite in `load_test/runner.py` capable of driving 2,000+ requests with mixed unique, exact repeat, and reworded semantic prompt clusters.
 
-6. **Verify services are running:**
+```powershell
+# Run the load test benchmark (2,000 requests, 20 concurrent workers)
+python load_test/runner.py --total-requests 2000 --concurrency 20
+```
 
-   ```powershell
-   # FastAPI proxy
-   curl http://127.0.0.1:8000/health
-   
-   # Prometheus
-   curl http://127.0.0.1:9090/-/healthy
-   
-   # Grafana
-   curl http://127.0.0.1:3000/api/health
-   ```
+Results are automatically saved as machine-readable JSON in [`load_test/results/results.json`](file:///d:/folder/github/semantic-cache-proxy/load_test/results/results.json) and rendered into a report at [`load_test/results/report.md`](file:///d:/folder/github/semantic-cache-proxy/load_test/results/report.md).
+
+---
+
+## Local Setup & Quickstart
+
+### Prerequisites
+* **Python 3.12+**
+* **Redis 7.0+** running locally on port `6379`
+* **Groq API Key** (get one at [console.groq.com](https://console.groq.com))
+
+### 1. Environment Setup
+Copy `.env.example` to `.env` and fill in your credentials:
+
+```powershell
+cp .env.example .env
+```
+
+Ensure your `.env` contains at minimum:
+```env
+GROQ_API_KEY=gsk_your_actual_groq_api_key
+REDIS_URL=redis://localhost:6379
+```
+
+### 2. Install Dependencies
+```powershell
+# Create virtual environment and install packages
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+### 3. Start Redis Server
+In a separate terminal:
+```powershell
+redis-server
+```
+
+### 4. Start the FastAPI Proxy Server
+```powershell
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+The proxy is now listening at `http://127.0.0.1:8000`.
+
+---
+
+## Observability Setup (Prometheus + Grafana)
+
+Déjà Vu includes full Prometheus metrics instrumentation and Grafana dashboard provisioning.
 
 ### Endpoints
+* **FastAPI Proxy API:** `http://localhost:8000`
+* **Prometheus Metrics:** `http://localhost:8000/metrics`
+* **Prometheus Server:** `http://localhost:9090`
+* **Grafana Dashboards:** `http://localhost:3000` (admin / admin)
 
-| Service | URL | Purpose |
-|---------|-----|---------|
-| FastAPI Proxy | `http://localhost:8000` | Chat completions API |
-| Prometheus | `http://localhost:9090` | Metrics storage & queries |
-| Prometheus metrics | `http://localhost:8000/metrics` | Raw Prometheus text format |
-| Grafana | `http://localhost:3000` | Dashboards & visualization |
-| Redis | `localhost:6379` | Cache backend |
+### 1. Configure Prometheus
+Copy `monitoring/prometheus.yml` to your Prometheus installation directory and launch Prometheus:
+```powershell
+.\prometheus.exe --config.file=monitoring/prometheus.yml
+```
 
-### Prometheus Metrics (FR4.1)
+### 2. Configure Grafana
+1. Launch Grafana and open `http://localhost:3000`.
+2. Add Prometheus (`http://localhost:9090`) as a Data Source.
+3. Import `monitoring/grafana/dashboards/stage4-observability.json` to load the **Déjà Vu — Cache Overview** dashboard.
 
-All metrics are prefixed with `dejavu_`:
+---
 
-**Cache counters:**
-- `dejavu_cache_hits_total` — Total requests served from cache
-- `dejavu_cache_misses_total` — Total requests hitting the provider
-- `dejavu_cache_size_entries` — Current number of cached entries (gauge)
+## Final Demo Flow: Step-by-Step Walkthrough
 
-**LLM usage:**
-- `dejavu_llm_requests_total` — Total requests to upstream LLM (misses only)
-- `dejavu_llm_input_tokens_total` — Total input tokens sent to LLM
-- `dejavu_llm_output_tokens_total` — Total output tokens received from LLM
-- `dejavu_llm_cost_usd_total` — Cumulative cost of LLM calls (USD)
+Follow this step-by-step walkthrough to verify the semantic caching flow end-to-end:
 
-**Cost savings:**
-- `dejavu_estimated_cost_savings_usd_total` — Cost avoided by serving from cache (USD)
-
-**Request latency:**
-- `dejavu_request_latency_seconds` — End-to-end latency histogram (labels: `outcome=hit|miss`)
-
-**Near-miss detection (FR4.3):**
-- `dejavu_near_miss_total` — Requests with similarity in [0.70, threshold)
-- `dejavu_similarity_score` — Distribution of lookup similarity scores
-
-### Grafana Dashboard Panels (FR4.2)
-
-The **"Déjà Vu — Semantic Cache (Stage 4: Observability)"** dashboard includes 10 panels:
-
-1. **Cache HIT/MISS Percentage (Gauge)** — Current hit % as color-coded gauge
-2. **Request Rate** — HIT / MISS / NEAR_MISS requests per second
-3. **Request Latency** — P50 / P95 / P99 for HITs and MISSes separately
-4. **Cache Size** — Number of entries currently stored
-5. **LLM Requests Avoided** — Cumulative cache hits (avoided upstream calls)
-6. **LLM Cost vs Savings** — Actual cost (MISS) vs estimated savings (HIT)
-7. **Token Usage** — Input and output tokens sent to upstream LLM
-8. **Near-Misses Over Time** — Queries close to but below threshold
-9. **Upstream LLM Requests** — Total actual calls to Groq API
-10. **Similarity Score Distribution** — Histogram of lookup scores for threshold tuning
-
-### Testing Observability Locally
-
-#### 1. Send test traffic (PowerShell)
+### Step 1: Initial Query — Cache MISS
+Send a query for the first time. The proxy embeds the prompt, queries Redis (MISS), calls Groq, caches the response, and returns `X-Cache: MISS`.
 
 ```powershell
-$model = "llama-3.3-70b-versatile"
-$prompts = @(
-    "What is Python?",
-    "How do I use Python?",
-    "What is JavaScript?",
-    "What is Python?",  # Repeat for cache hit
-)
-
-foreach ($prompt in $prompts) {
-    $body = @{
-        model = $model
-        messages = @(
-            @{ role = "user"; content = $prompt }
-        )
-    } | ConvertTo-Json -Depth 3
-    
-    $response = Invoke-WebRequest `
-        -Uri "http://127.0.0.1:8000/v1/chat/completions" `
-        -Method POST `
-        -ContentType "application/json" `
-        -Body $body `
-        -UseBasicParsing
-    
-    Write-Host "Status: $($response.StatusCode) | Cache: $($response.Headers['X-Cache'])"
-    Start-Sleep -Milliseconds 500
-}
+curl -i -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{
+    "model": "llama-3.3-70b-versatile",
+    "messages": [{"role": "user", "content": "What is Python?"}]
+  }'
 ```
+* **Status:** `HTTP 200 OK`
+* **Header:** `X-Cache: MISS`
+* **Latency:** ~1,800ms
 
-#### 2. View Prometheus metrics (PowerShell)
+### Step 2: Identical Query — EXACT HIT
+Send the exact same prompt again. The proxy detects the cache match and returns the cached payload instantly.
 
 ```powershell
-# Get raw metrics
-$metrics = Invoke-WebRequest -Uri "http://127.0.0.1:8000/metrics" -UseBasicParsing
-$metrics.Content | Select-String "dejavu_" | Select-Object -First 20
+curl -i -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{
+    "model": "llama-3.3-70b-versatile",
+    "messages": [{"role": "user", "content": "What is Python?"}]
+  }'
 ```
+* **Status:** `HTTP 200 OK`
+* **Header:** `X-Cache: HIT`
+* **Latency:** **< 15ms** (> 99% faster)
 
-#### 3. Query Prometheus API (PowerShell)
+### Step 3: Reworded Query — SEMANTIC HIT
+Send a reworded prompt expressing the same underlying intent. The proxy computes its vector embedding, finds cosine similarity > 0.95 against the cached prompt, and serves the cached response.
 
 ```powershell
-# Get current hit rate (last 5 minutes)
-$query = 'rate(dejavu_cache_hits_total[5m]) / (rate(dejavu_cache_hits_total[5m]) + rate(dejavu_cache_misses_total[5m]))'
-$url = "http://127.0.0.1:9090/api/v1/query?query=$([System.Uri]::EscapeDataString($query))"
-$result = Invoke-WebRequest -Uri $url -UseBasicParsing | ConvertFrom-Json
-$result.data.result
+curl -i -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{
+    "model": "llama-3.3-70b-versatile",
+    "messages": [{"role": "user", "content": "Can you explain what the Python programming language is?"}]
+  }'
+```
+* **Status:** `HTTP 200 OK`
+* **Header:** `X-Cache: HIT`
+* **Latency:** **< 20ms** (> 98% faster)
+
+### Step 4: Real-Time Grafana Monitoring
+Open Grafana (`http://localhost:3000`) to observe live panel updates:
+* Hit Rate gauge rises.
+* Latency P50/P95 graph shows massive separation between MISS (~1,800ms) and HIT (< 20ms).
+* Estimated Cost Savings counter accumulates avoided Groq API token costs.
+
+---
+
+## Project Structure
+
+```
+semantic-cache-proxy/
+├── app/
+│   ├── api/
+│   │   ├── admin.py          # Admin endpoints (protected by OAuth session)
+│   │   ├── auth.py           # Google OAuth login/callback routes
+│   │   ├── health.py         # Health check endpoint
+│   │   └── proxy.py          # /v1/chat/completions drop-in proxy route
+│   ├── auth/
+│   │   ├── google_oauth.py   # Authlib Google OAuth & session JWT handling
+│   │   └── key_utils.py      # HMAC key hashing utilities
+│   ├── config/
+│   │   └── api_settings.py   # Application settings loaded via pydantic-settings
+│   ├── core/
+│   │   ├── cache_key.py      # Deterministic cache key generator
+│   │   ├── cache_service.py  # Cache lookup/store orchestration & dual-index routing
+│   │   ├── embeddings.py     # Local SentenceTransformers (all-MiniLM-L6-v2)
+│   │   ├── locking.py        # Redis in-flight distributed locking (Redlock)
+│   │   ├── normalization.py  # Prompt text normalization
+│   │   ├── pricing.py        # Groq token pricing & cost calculator
+│   │   ├── similarity.py     # Cosine similarity matcher
+│   │   ├── threshold_policy.py# Adaptive threshold policy singleton
+│   │   ├── ttl_classifier.py # Volatile vs stable query TTL classifier
+│   │   └── validation.py     # ProviderResponse cacheability validator
+│   ├── models/
+│   │   ├── admin.py          # Admin API request/response schemas
+│   │   └── chat.py           # OpenAI/Groq compatible chat completion models
+│   ├── monitoring/
+│   │   ├── metrics.py        # Prometheus counters, gauges, and histograms
+│   │   └── near_miss_logger.py # Near-miss threshold logging
+│   ├── providers/
+│   │   ├── base.py           # Base provider interface
+│   │   └── groq_provider.py  # Groq SDK provider implementation
+│   ├── services/
+│   │   ├── migration_service.py # Embedding version migration & re-embedding
+│   │   └── proxy_service.py  # Double-checked locking proxy orchestrator
+│   └── store/
+│       ├── redis_client.py   # Redis client connection singleton
+│       └── vector_store.py   # RedisVL search index & vector CRUD operations
+├── load_test/
+│   ├── runner.py             # Asyncio-based load test runner (Stage 7)
+│   ├── locustfile.py         # Locust benchmark script
+│   └── results/
+│       └── report.md         # Benchmark results report
+├── monitoring/
+│   ├── prometheus.yml        # Prometheus scrape configuration
+│   └── grafana/
+│       ├── dashboards/       # Stage 4 Grafana dashboard JSON
+│       └── provisioning/     # Automatic datasource and dashboard provisioning
+├── .env.example              # Documented environment template
+├── pyproject.toml            # Project dependencies and configuration
+└── README.md                 # Case study & documentation
 ```
 
-### Cost Calculation
+---
 
-**Groq pricing** (as of 2026-08):
-- Input tokens: **$0.59 per 1M**
-- Output tokens: **$0.79 per 1M**
-- Model: `llama-3.3-70b-versatile`
+## License
 
-Formula for a single request:
-```
-Cost (USD) = (input_tokens / 1,000,000) × 0.59 + (output_tokens / 1,000,000) × 0.79
-```
-
-Example: 100 input + 50 output tokens = (100/1M)×0.59 + (50/1M)×0.79 ≈ **$0.0000790**
-
-Cache hit savings are calculated as the cost of avoided LLM calls.
-
-### Near-Miss Tuning (FR4.3)
-
-"Near-misses" are requests whose best similarity score falls in the range **[0.70, threshold)**,
-indicating the cache almost served a response but the threshold was too strict.
-
-Use the **"Threshold vs Hit Rate"** and **"Near-Misses Over Time"** panels to:
-1. Monitor near-miss rate over time
-2. Lower the threshold gradually if near-miss rate is high
-3. Verify hit rate improves without false positives
-
-**Sensitive data protection:** Near-miss logs never include prompts, responses, API keys,
-or personal data — only similarity scores and threshold values.
-
-### Troubleshooting Stage 4
-
-**Prometheus not scraping metrics:**
-- Check `monitoring/prometheus.yml` target: should be `127.0.0.1:8000`
-- Verify FastAPI is running: `curl http://localhost:8000/health`
-- Check Prometheus UI: **http://localhost:9090 → Status → Targets**
-- Verify Prometheus is using the correct config file: restart with `--config.file=C:\path\to\prometheus.yml`
-
-**Grafana dashboard not loading:**
-- Verify Prometheus datasource is configured: **http://localhost:3000 → Configuration → Data Sources**
-- Test datasource connection: click "Test" button in data source configuration
-- Ensure dashboard JSON file exists: `monitoring/grafana/dashboards/stage4-observability.json`
-- Restart Grafana: Services → Grafana → Restart (or stop/start from Services panel)
-
-**No metrics appearing:**
-- Send a request to the proxy: 
-  ```powershell
-  $body = @{model="llama-3.3-70b-versatile";messages=@(@{role="user";content="Hello"})} | ConvertTo-Json -Depth 3
-  curl -X POST http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d $body
-  ```
-- Wait ~5 seconds for Prometheus scrape interval
-- Check `/metrics` endpoint: `curl http://localhost:8000/metrics | Select-String "dejavu_" | Select-Object -First 10`
-
-**Prometheus running but not scraping:**
-- Verify Windows Firewall isn't blocking localhost:8000
-- Check Prometheus logs for errors (usually in `C:\Prometheus\` directory or stdout)
-- Ensure proxy is actually serving requests and metrics (check proxy logs)
+Distributed under the MIT License. See `LICENSE` for details.

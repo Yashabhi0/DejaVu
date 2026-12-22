@@ -23,13 +23,12 @@ from app.store.redis_client import get_redis_client
 logger = logging.getLogger(__name__)
 
 # Lock expiry: maximum time (seconds) a lock can be held before Redis
-# automatically releases it.  Covers the provider call + cache write.
-_LOCK_TTL_SECONDS = 10
+# automatically releases it. Covers the provider call + cache write.
+_LOCK_TTL_SECONDS = 30
 
 # Lock wait: maximum time (seconds) a waiter will block hoping for the
-# lock to be released. After this, the waiter gives up and calls the
-# provider itself.
-_LOCK_WAIT_TIMEOUT_SECONDS = 8
+# lock to be released. After this, the waiter re-checks cache and fallback.
+_LOCK_WAIT_TIMEOUT_SECONDS = 15
 
 
 class LockAcquisitionTimeout(Exception):

@@ -134,6 +134,9 @@ def store_entry(
         import numpy as np
 
         index = _get_index(target_index_name)
+        if not index.exists():
+            index.create(overwrite=False)
+
         record = {
             "cache_key": cache_key,
             "embedding": np.array(embedding, dtype="float32").tobytes(),
@@ -147,6 +150,9 @@ def store_entry(
             "output_tokens": output_tokens or 0,
         }
         index.load([record], id_field="cache_key")
+        if ttl_seconds > 0:
+            redis_key = f"{index.prefix}:{cache_key}".encode()
+            get_redis_client().expire(redis_key, ttl_seconds)
     except VectorStoreConnectionError:
         raise
     except Exception as exc:

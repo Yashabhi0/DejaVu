@@ -281,13 +281,29 @@ async def handle_chat(
             async with _acquire_lock(lock_key):
                 return await _locked_miss_path(request, provider, settings, _t0)
         except LockAcquisitionTimeout:
-            # Lock timed out — rather than failing the request, fall through
-            # to the provider call without the duplicate-suppression guarantee.
-            # This is safer than returning a 503 for the user.
+            # Lock timed out — re-check cache first in case lock holder just populated it.
             logger.warning(
-                "Lock acquisition timed out for model=%s — calling provider without lock",
+                "Lock acquisition timed out for model=%s — re-checking cache before provider fallback",
                 request.model,
             )
+            timeout_result = await _do_lookup(request, settings)
+            if (
+                timeout_result is not None
+                and timeout_result.hit
+                and timeout_result.response is not None
+            ):
+                _latency = time.perf_counter() - _t0
+                logger.info(
+                    "Cache HIT (post-lock-timeout) for model=%s similarity=%.4f",
+                    request.model,
+                    timeout_result.similarity_score or 0.0,
+                )
+                _record_hit(timeout_result, settings, _latency, request.model)
+                return ProxyResult(
+                    response=_shape_response(timeout_result.response, request.model, cached=True),
+                    cache_hit=True,
+                )
+
             return await _direct_provider_call(request, provider, settings, _t0)
     else:
         # Locking not available (test stub / import failure) — call directly.

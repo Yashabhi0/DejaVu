@@ -57,8 +57,7 @@ $body = @{
     model = "llama3-8b-8192"
     messages = @(
         @{ role = "user"; content = "Explain how quicksort works." }
-    )
-} | ConvertTo-Json
+    )} | ConvertTo-Json
 
 curl -X POST http://localhost:8000/v1/chat/completions `
   -H "Content-Type: application/json" `
